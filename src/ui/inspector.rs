@@ -115,6 +115,7 @@ pub fn show_url_inspector_dialog<F>(
     dialog.present(Some(parent));
 
     let url_for_fetch = url.clone();
+    let default_preset_idx = settings.default_preset.to_index();
     let settings_for_fetch = settings.clone();
     let dialog_weak = dialog.downgrade();
     let on_enqueue_rc = Rc::new(on_enqueue);
@@ -135,6 +136,7 @@ pub fn show_url_inspector_dialog<F>(
                     &dialog,
                     &content_box,
                     meta,
+                    default_preset_idx,
                     on_enqueue_rc.clone(),
                 );
                 root_stack.set_visible_child_name("content");
@@ -155,6 +157,7 @@ fn populate_inspector_content<F>(
     dialog: &adw::Dialog,
     content_box: &gtk::Box,
     meta: VideoMetadata,
+    default_preset_idx: u32,
     on_enqueue: Rc<F>,
 ) where
     F: Fn(
@@ -175,29 +178,24 @@ fn populate_inspector_content<F>(
     preview_card.add_css_class("card");
     preview_card.set_margin_bottom(4);
 
-    let thumb_frame = gtk::Frame::new(None);
-    thumb_frame.set_size_request(160, 92);
-    thumb_frame.set_halign(gtk::Align::Center);
+    let (thumb_frame, thumb_stack, picture) =
+        crate::ui::window::build_thumbnail_widget(160, 90, false);
     thumb_frame.set_margin_top(10);
     thumb_frame.set_margin_bottom(10);
     thumb_frame.set_margin_start(10);
     thumb_frame.set_margin_end(10);
-
-    let picture = gtk::Picture::new();
-    picture.set_content_fit(gtk::ContentFit::Cover);
-    picture.set_size_request(160, 92);
-    thumb_frame.set_child(Some(&picture));
     preview_card.append(&thumb_frame);
 
-    // Load thumbnail asynchronously using libsoup3
+    // Load thumbnail asynchronously using libsoup3 into the fixed-size canvas
     if let Some(ref thumb_url) = meta.thumbnail_url {
         let thumb_url_clone = thumb_url.clone();
         let pic_weak = picture.downgrade();
+        let stack_weak = thumb_stack.downgrade();
         glib::MainContext::default().spawn_local(async move {
             if let Ok(bytes) = updater::fetch_bytes_with_soup(&thumb_url_clone).await {
-                if let Some(pic) = pic_weak.upgrade() {
+                if let (Some(pic), Some(stack)) = (pic_weak.upgrade(), stack_weak.upgrade()) {
                     if let Ok(texture) = gdk::Texture::from_bytes(&bytes) {
-                        pic.set_paintable(Some(&texture));
+                        crate::ui::window::apply_texture_to_thumbnail(&texture, &pic, &stack);
                     }
                 }
             }
@@ -291,7 +289,7 @@ fn populate_inspector_content<F>(
         .subtitle("Merged automatically via ffmpeg")
         .use_markup(false)
         .model(&string_list)
-        .selected(0)
+        .selected(default_preset_idx.min(choices.len().saturating_sub(1) as u32))
         .build();
     format_group.add(&format_row);
     content_box.append(&format_group);
@@ -545,7 +543,7 @@ fn populate_inspector_content<F>(
         let selected_preset = choices
             .get(idx)
             .cloned()
-            .unwrap_or(QualityPreset::BestVideo);
+            .unwrap_or(QualityPreset::MobileCompatible);
 
         let pl_items = playlist_entry_ref
             .borrow()

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum QualityPreset {
+    MobileCompatible,
     BestVideo,
     Video1080p,
     Video720p,
@@ -20,6 +21,7 @@ pub enum QualityPreset {
 impl QualityPreset {
     pub fn all_standard() -> &'static [QualityPreset] {
         &[
+            QualityPreset::MobileCompatible,
             QualityPreset::BestVideo,
             QualityPreset::Video1080p,
             QualityPreset::Video720p,
@@ -31,6 +33,7 @@ impl QualityPreset {
 
     pub fn display_name(&self) -> String {
         match self {
+            QualityPreset::MobileCompatible => "Mobile / WhatsApp (720p MP4 H.264)".to_string(),
             QualityPreset::BestVideo => "Best Video (Up to 4K MP4)".to_string(),
             QualityPreset::Video1080p => "1080p Full HD (MP4)".to_string(),
             QualityPreset::Video720p => "720p HD (MP4)".to_string(),
@@ -43,6 +46,7 @@ impl QualityPreset {
 
     pub fn short_badge(&self) -> String {
         match self {
+            QualityPreset::MobileCompatible => "Mobile MP4".to_string(),
             QualityPreset::BestVideo => "Best MP4".to_string(),
             QualityPreset::Video1080p => "1080p MP4".to_string(),
             QualityPreset::Video720p => "720p MP4".to_string(),
@@ -55,24 +59,26 @@ impl QualityPreset {
 
     pub fn from_index(idx: u32) -> Self {
         match idx {
-            0 => QualityPreset::BestVideo,
-            1 => QualityPreset::Video1080p,
-            2 => QualityPreset::Video720p,
-            3 => QualityPreset::Video480p,
-            4 => QualityPreset::AudioMp3,
-            5 => QualityPreset::AudioM4a,
-            _ => QualityPreset::BestVideo,
+            0 => QualityPreset::MobileCompatible,
+            1 => QualityPreset::BestVideo,
+            2 => QualityPreset::Video1080p,
+            3 => QualityPreset::Video720p,
+            4 => QualityPreset::Video480p,
+            5 => QualityPreset::AudioMp3,
+            6 => QualityPreset::AudioM4a,
+            _ => QualityPreset::MobileCompatible,
         }
     }
 
     pub fn to_index(&self) -> u32 {
         match self {
-            QualityPreset::BestVideo => 0,
-            QualityPreset::Video1080p => 1,
-            QualityPreset::Video720p => 2,
-            QualityPreset::Video480p => 3,
-            QualityPreset::AudioMp3 => 4,
-            QualityPreset::AudioM4a => 5,
+            QualityPreset::MobileCompatible => 0,
+            QualityPreset::BestVideo => 1,
+            QualityPreset::Video1080p => 2,
+            QualityPreset::Video720p => 3,
+            QualityPreset::Video480p => 4,
+            QualityPreset::AudioMp3 => 5,
+            QualityPreset::AudioM4a => 6,
             QualityPreset::CustomFormat { .. } => 0,
         }
     }
@@ -536,13 +542,15 @@ pub struct AppSettings {
     pub use_managed_deno: bool,
     #[serde(default = "default_true")]
     pub dark_theme: bool,
+    #[serde(default)]
+    pub mobile_default_migrated: bool,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
             download_dir: metadata::default_download_dir(),
-            default_preset: QualityPreset::BestVideo,
+            default_preset: QualityPreset::MobileCompatible,
             cookie_source: BrowserCookieSource::None,
             custom_cookies_path: None,
             proxy_url: String::new(),
@@ -553,6 +561,7 @@ impl Default for AppSettings {
             check_updates_on_startup: true,
             use_managed_deno: true,
             dark_theme: true,
+            mobile_default_migrated: true,
         }
     }
 }
@@ -571,6 +580,7 @@ impl AppSettings {
         if let Ok(data) = std::fs::read_to_string(&path) {
             let clean = data.trim_start_matches('\u{feff}');
             if let Ok(mut cfg) = serde_json::from_str::<AppSettings>(clean) {
+                let mut needs_save = false;
                 let is_legacy_omni = cfg
                     .download_dir
                     .to_string_lossy()
@@ -578,10 +588,20 @@ impl AppSettings {
                     .contains("omni");
                 if is_legacy_omni || cfg.download_dir.as_os_str().is_empty() {
                     cfg.download_dir = metadata::default_download_dir();
-                    cfg.save();
+                    needs_save = true;
                 } else {
                     let _ = std::fs::create_dir_all(&cfg.download_dir);
                     cfg.download_dir = metadata::normalize_path(&cfg.download_dir);
+                }
+                if !cfg.mobile_default_migrated {
+                    if cfg.default_preset == QualityPreset::BestVideo {
+                        cfg.default_preset = QualityPreset::MobileCompatible;
+                    }
+                    cfg.mobile_default_migrated = true;
+                    needs_save = true;
+                }
+                if needs_save {
+                    cfg.save();
                 }
                 return cfg;
             }

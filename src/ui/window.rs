@@ -42,6 +42,26 @@ fn persist_queue_state(queue_rows_map: &Rc<RefCell<HashMap<u64, QueueRowWidgets>
     DownloadTask::save_queue(&tasks);
 }
 
+pub const QUEUE_THUMB_WIDTH: i32 = 128;
+pub const QUEUE_THUMB_HEIGHT: i32 = 72;
+
+pub fn apply_texture_to_thumbnail(
+    texture: &gdk::Texture,
+    thumb_picture: &gtk::Picture,
+    thumb_stack: &gtk::Stack,
+) {
+    // Portrait/square thumbnails (e.g. Shorts, Reels, TikTok) fit inside the fixed canvas
+    // without chopping top/bottom; landscape thumbnails fill the 16:9 canvas cleanly.
+    let fit = if texture.intrinsic_height() > texture.intrinsic_width() {
+        gtk::ContentFit::Contain
+    } else {
+        gtk::ContentFit::Cover
+    };
+    thumb_picture.set_content_fit(fit);
+    thumb_picture.set_paintable(Some(texture));
+    thumb_stack.set_visible_child_name("picture");
+}
+
 fn load_thumbnail_file_into_widgets(
     path: &std::path::Path,
     thumb_picture: &gtk::Picture,
@@ -52,46 +72,74 @@ fn load_thumbnail_file_into_widgets(
     }
     let file = gio::File::for_path(path);
     if let Ok(texture) = gdk::Texture::from_file(&file) {
-        thumb_picture.set_paintable(Some(&texture));
-        thumb_stack.set_visible_child_name("picture");
+        apply_texture_to_thumbnail(&texture, thumb_picture, thumb_stack);
         return true;
     }
     false
 }
 
-/// Builds a fixed-size thumbnail frame containing a `gtk::Stack` with two pages:
-/// - `"placeholder"`: a fallback icon (backup) shown whenever no local thumbnail image is available
-/// - `"picture"`: the actual thumbnail image
-fn build_thumbnail_widget(
+/// Builds a strictly fixed-size thumbnail canvas (`width` x `height`) containing:
+/// - A `gtk::DrawingArea` main child (`content_width = width`, `content_height = height`) so GTK4
+///   always measures `minimum == natural == (width, height)` and never resizes when texture
+///   resolutions differ or when download progress labels change.
+/// - An overlaid `gtk::Stack` (`set_measure_overlay = false`, `set_clip_overlay = true`) with
+///   `"placeholder"` (fallback icon) and `"picture"` (`gtk::Picture`).
+pub fn build_thumbnail_widget(
     width: i32,
     height: i32,
     is_audio: bool,
 ) -> (gtk::Frame, gtk::Stack, gtk::Picture) {
     let frame = gtk::Frame::new(None);
-    frame.set_size_request(width, height);
+    frame.add_css_class("thumbnail-canvas");
+    frame.set_overflow(gtk::Overflow::Hidden);
+    frame.set_hexpand(false);
+    frame.set_vexpand(false);
     frame.set_valign(gtk::Align::Center);
     frame.set_halign(gtk::Align::Center);
 
+    let canvas = gtk::DrawingArea::new();
+    canvas.set_content_width(width);
+    canvas.set_content_height(height);
+    canvas.set_hexpand(false);
+    canvas.set_vexpand(false);
+
     let stack = gtk::Stack::new();
+    stack.set_hhomogeneous(false);
+    stack.set_vhomogeneous(false);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_halign(gtk::Align::Fill);
+    stack.set_valign(gtk::Align::Fill);
 
     let placeholder = gtk::Image::from_icon_name(if is_audio {
         "audio-x-generic-symbolic"
     } else {
         "video-x-generic-symbolic"
     });
-    placeholder.set_pixel_size((height / 2).max(16));
+    placeholder.set_pixel_size((height / 2).clamp(18, 32));
     placeholder.add_css_class("dim-label");
-    placeholder.set_size_request(width, height);
+    placeholder.set_halign(gtk::Align::Center);
+    placeholder.set_valign(gtk::Align::Center);
 
     let picture = gtk::Picture::new();
+    picture.set_can_shrink(true);
     picture.set_content_fit(gtk::ContentFit::Cover);
-    picture.set_size_request(width, height);
+    picture.set_halign(gtk::Align::Fill);
+    picture.set_valign(gtk::Align::Fill);
 
     stack.add_named(&placeholder, Some("placeholder"));
     stack.add_named(&picture, Some("picture"));
     stack.set_visible_child_name("placeholder");
-    frame.set_child(Some(&stack));
+
+    let overlay = gtk::Overlay::new();
+    overlay.set_overflow(gtk::Overflow::Hidden);
+    overlay.set_hexpand(false);
+    overlay.set_vexpand(false);
+    overlay.set_child(Some(&canvas));
+    overlay.add_overlay(&stack);
+    overlay.set_measure_overlay(&stack, false);
+    overlay.set_clip_overlay(&stack, true);
+
+    frame.set_child(Some(&overlay));
 
     (frame, stack, picture)
 }
@@ -1839,8 +1887,11 @@ fn build_queue_row_widgets(
     body_row.set_margin_bottom(10);
 
     // Thumbnail with a placeholder icon as backup whenever the image is missing/not downloaded yet
-    let (thumb_frame, thumb_stack, thumb_picture) =
-        build_thumbnail_widget(112, 64, task.preset.is_audio());
+    let (thumb_frame, thumb_stack, thumb_picture) = build_thumbnail_widget(
+        QUEUE_THUMB_WIDTH,
+        QUEUE_THUMB_HEIGHT,
+        task.preset.is_audio(),
+    );
 
     if let Some(existing_thumb) = task.resolved_thumbnail_path() {
         load_thumbnail_file_into_widgets(&existing_thumb, &thumb_picture, &thumb_stack);
@@ -2181,7 +2232,8 @@ fn build_completed_item_card(
         || badge_lower.contains("m4a")
         || badge_lower.contains("audio")
         || badge_lower.contains("opus");
-    let (thumb_frame, thumb_stack, thumb_picture) = build_thumbnail_widget(96, 54, is_audio);
+    let (thumb_frame, thumb_stack, thumb_picture) =
+        build_thumbnail_widget(QUEUE_THUMB_WIDTH, QUEUE_THUMB_HEIGHT, is_audio);
 
     let loaded_local = item
         .resolved_thumbnail_path()

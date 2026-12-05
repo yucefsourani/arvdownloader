@@ -306,6 +306,18 @@ pub fn apply_format_args(
     }
 
     match preset {
+        QualityPreset::MobileCompatible => {
+            // Maximum phone & WhatsApp compatibility (H.264/avc1 + AAC/mp4a in MP4 up to 720p,
+            // works for both 16:9 landscape and 9:16 vertical Shorts/Reels/TikTok, with +faststart)
+            args.push("-S".to_string());
+            args.push("vcodec:h264,res:720,acodec:aac,ext:mp4:m4a".to_string());
+            args.push("-f".to_string());
+            args.push("bv*+ba/b".to_string());
+            args.push("--merge-output-format".to_string());
+            args.push("mp4".to_string());
+            args.push("--postprocessor-args".to_string());
+            args.push("Merger+ffmpeg_o:-movflags +faststart".to_string());
+        }
         QualityPreset::BestVideo => {
             args.push("-f".to_string());
             if relax_constraints {
@@ -1416,5 +1428,33 @@ mod tests {
         // When use_managed_deno is false, it should pass bare "deno" (system PATH priority), not "deno:/path/..."
         assert!(args.contains(&"deno".to_string()));
         assert!(!args.iter().any(|a| a.starts_with("deno:")));
+    }
+
+    #[test]
+    fn test_mobile_compatible_is_default_and_uses_h264_aac_mp4() {
+        let settings = AppSettings::default();
+        assert_eq!(
+            settings.default_preset,
+            QualityPreset::MobileCompatible,
+            "Quick Download default preset must be MobileCompatible for phones/WhatsApp"
+        );
+        assert_eq!(QualityPreset::from_index(0), QualityPreset::MobileCompatible);
+        assert_eq!(QualityPreset::MobileCompatible.to_index(), 0);
+
+        let base_dir = std::env::temp_dir().join("arv_test_mobile_preset");
+        let mut args = Vec::new();
+        apply_format_args(
+            &mut args,
+            &QualityPreset::MobileCompatible,
+            &settings,
+            &base_dir,
+            &None,
+            "درس تعليمي",
+            false,
+        );
+        assert!(args.contains(&"-S".to_string()));
+        assert!(args.contains(&"vcodec:h264,res:720,acodec:aac,ext:mp4:m4a".to_string()));
+        assert!(args.contains(&"mp4".to_string()));
+        assert!(args.contains(&"Merger+ffmpeg_o:-movflags +faststart".to_string()));
     }
 }

@@ -112,6 +112,10 @@ fn load_custom_css() {
         .updater-banner {
             border-left: 4px solid @accent_bg_color;
         }
+        .thumbnail-canvas {
+            background-color: alpha(currentColor, 0.07);
+            border-radius: 8px;
+        }
         progressbar text {
             font-weight: 600;
             font-size: 0.85em;
