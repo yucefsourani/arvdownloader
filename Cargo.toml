@@ -1,6 +1,6 @@
 [package]
 name = "arvdownloader"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 authors = ["Yucef Sourani"]
 description = "Cross-platform Video, Reels, Shorts, Playlist & MP3 Downloader built with Rust, GTK4, Libadwaita, and libsoup3"

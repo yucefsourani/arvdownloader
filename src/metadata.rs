@@ -39,7 +39,7 @@ pub const DENO_DIRECT_WINDOWS_URL: &str =
     "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip";
 
 pub const HTTP_USER_AGENT: &str =
-    "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0 arvdownloader/0.1.0";
+    "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0 arvdownloader/0.1.1";
 
 /// Returns the platform-appropriate application data directory:
 /// - **Linux**: `~/.arvdownloader` (hidden folder in user's Home directory)
